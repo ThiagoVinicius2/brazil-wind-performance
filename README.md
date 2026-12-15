@@ -1,0 +1,57 @@
+# Brazil Wind Performance
+
+Analytics engineering project on **real operational data from Brazil's grid operator (ONS)**:
+how much energy Brazilian wind farms could have produced from the wind, how much they actually
+delivered, and where the gap went (plant performance vs. grid curtailment by reason).
+
+Stack: Python ingestion → DuckDB → dbt (dbt-duckdb) → dashboard. *Work in progress.*
+
+## Status
+
+| Week | Deliverable | Status |
+|---|---|---|
+| 1 | Idempotent ingestion, 2025-01 → latest month | ✅ done |
+| 2 | dbt staging + tests | ⏳ |
+| 3 | Marts and loss waterfall (reconciliation test) | ⏳ |
+| 4 | CI + dbt docs | ⏳ |
+| 5 | Public dashboard + method/limits write-up | ⏳ |
+| 6 | Scheduled monthly refresh | ⏳ |
+
+## Data source
+
+ONS open data ([dados.ons.org.br](https://dados.ons.org.br)), served from the public bucket
+`https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/<name>/`. No login, no key.
+
+| Raw table | ONS dataset | Grain | Contents |
+|---|---|---|---|
+| `raw.wind_plant_halfhour` | `restricao_coff_eolica_detail_tm` | plant × 30 min | measured wind, wind-based estimated generation, actual generation, curtailment flag |
+| `raw.wind_complex_halfhour` | `restricao_coff_eolica_tm` | complex × 30 min | availability (MW), curtailment reason (ENE / REL / CNF), unrealized energy |
+| `raw.generation_capacity` | `capacidade-geracao` | generating unit (snapshot) | installed capacity (MW), commissioning / decommissioning dates, CEG |
+
+Why wind and not hydro/thermal: hydro and thermal plants generate what ONS dispatches, so low
+output is not a performance loss. Wind has a physical "possible output" (from wind speed) to
+compare against, which makes an OEE-style breakdown honest.
+
+## Running the ingestion
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+python -m ingest                 # 2025-01 up to the latest month (~450 MB of Parquet)
+python -m ingest --summary       # row counts per month
+```
+
+Options: `--start/--end YYYY-MM`, `--dataset <name>`, `--force`, `--db`, `--raw-dir`.
+
+How it stays idempotent:
+- each monthly file **replaces its own month** (delete + insert in one transaction);
+- the capacity snapshot replaces the whole table;
+- files whose S3 ETag has not changed since the last load are skipped (tracked in `raw._ingest_log`),
+  so the current, still-growing month is reloaded only when ONS republishes it;
+- new columns added by ONS are added to the raw table instead of breaking the load.
+
+Every raw row carries `_source_file`, `_source_month` and `_loaded_at`.
+
+```bash
+pytest -q                        # offline loader tests (no network)
+```
