@@ -1,0 +1,282 @@
+version: 2
+
+models:
+  # ---------------------------------------------------------------------------
+  - name: stg_ons__wind_plant_halfhour
+    description: >
+      One row per wind plant and 30-minute interval. Cleaned, renamed copy of
+      raw.wind_plant_halfhour, with duplicate rows removed.
+      Power columns are average MW over the interval (MWh = MW * 0.5).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [plant_ceg, interval_start_at]
+      - expression_is_true:
+          name: plant_halfhour__interval_is_on_the_half_hour
+          arguments:
+            expression: "extract(minute from interval_start_at) in (0, 30) and extract(second from interval_start_at) = 0"
+      - expression_is_true:
+          name: plant_halfhour__interval_belongs_to_its_source_month
+          arguments:
+            expression: "strftime(interval_start_at, '%Y-%m') = source_month"
+      - expression_is_true:
+          name: plant_halfhour__estimate_present_unless_no_power_curve
+          description: "ONS only leaves the wind-based estimate empty when the plant has no power curve."
+          arguments:
+            expression: "estimated_generation_mw is not null or estimate_method = 'no_curve'"
+      - expression_is_true:
+          name: plant_halfhour__valid_wind_is_physically_plausible
+          description: >
+            Wind above 50 m/s is not physical. Rows ONS already flags as invalid are excluded.
+            A handful of unflagged readings fail, so this warns instead of failing the build.
+          arguments:
+            expression: "wind_speed_ms <= 50"
+          config:
+            where: "not is_wind_invalid and not is_wind_scada_invalid"
+            severity: warn
+    columns:
+      - name: plant_ceg
+        description: "CEG: the official ANEEL plant code. Primary plant key across all ONS datasets."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_ons__generation_capacity')
+                field: plant_ceg
+      - name: interval_start_at
+        description: "Start of the 30-minute interval (Brasília time, as published by ONS)."
+        data_tests: [not_null]
+      - name: plant_ons_id
+        description: "ONS internal plant code."
+        data_tests: [not_null]
+      - name: plant_name
+        description: "Plant name."
+      - name: complex_ons_id
+        description: "ONS code of the complex the plant belonged to at this interval. Plants can move between complexes over time."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_ons__wind_complex_halfhour')
+                field: complex_ons_id
+      - name: complex_name
+        description: "Complex name."
+      - name: is_standalone_plant
+        description: "True for the few plants that belong to no complex; for them complex_ons_id = plant_ons_id."
+        data_tests: [not_null]
+      - name: subsystem_code
+        description: "Grid subsystem: N (North), NE (Northeast), SE (Southeast/Center-West), S (South)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [N, NE, SE, S]
+      - name: state_code
+        description: "Brazilian state (UF)."
+      - name: operation_mode
+        description: "ONS operation mode (Tipo I, Tipo II-B, Tipo II-C)."
+      - name: wind_speed_ms
+        description: "Measured wind speed, m/s."
+        data_tests: [not_null]
+      - name: wind_data_source
+        description: "Where the wind reading came from: scada (ONS supervision) or agent (sent by the plant owner)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [scada, agent]
+      - name: is_wind_invalid
+        description: "ONS flag: the wind reading is invalid."
+        data_tests: [not_null]
+      - name: is_wind_scada_invalid
+        description: "ONS flag: the SCADA wind reading is invalid (the agent reading may have been used instead)."
+        data_tests: [not_null]
+      - name: estimated_generation_mw
+        description: "Generation ONS estimates the plant could have produced from the measured wind (a model, not a measurement)."
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: estimate_method
+        description: "How ONS built the estimate: power_curve, previous_periods, physical_guarantee, previous_periods_or_physical_guarantee, or no_curve."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [power_curve, no_curve, previous_periods, physical_guarantee, previous_periods_or_physical_guarantee]
+      - name: final_reference_generation_mw
+        description: "Final reference generation after ONS review. Mostly empty."
+      - name: actual_generation_mw
+        description: "Measured generation delivered to the grid."
+        data_tests:
+          - not_null
+          - accepted_range:
+              description: "Tiny negative values are the plant consuming power while idle."
+              arguments:
+                min_value: -5
+                max_value: 1000
+      - name: is_curtailed
+        description: "ONS flag: the plant was curtailed (ordered to produce less) in this interval."
+        data_tests: [not_null]
+      - name: source_month
+        description: "Month of the ONS file the row came from (YYYY-MM)."
+        data_tests: [not_null]
+      - name: source_file
+        description: "ONS file name the row came from."
+      - name: loaded_at
+        description: "When the ingestion loaded the row."
+
+  # ---------------------------------------------------------------------------
+  - name: stg_ons__wind_complex_halfhour
+    description: >
+      One row per wind complex and 30-minute interval. A complex is a group of plants
+      sharing a grid connection; ONS gives availability and the curtailment reason only at this level.
+      Power columns are average MW over the interval (MWh = MW * 0.5).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [complex_ons_id, interval_start_at]
+      - expression_is_true:
+          name: complex_halfhour__interval_belongs_to_its_source_month
+          arguments:
+            expression: "strftime(interval_start_at, '%Y-%m') = source_month"
+      - expression_is_true:
+          name: complex_halfhour__curtailment_fields_filled_together
+          description: "Reason, limit, minutes and unrealized generation are either all filled (curtailed) or all empty."
+          arguments:
+            expression: >
+              (curtailment_reason_code is not null) = (generation_limit_mw is not null)
+              and (curtailment_reason_code is not null) = (curtailed_minutes is not null)
+              and (curtailment_reason_code is not null) = (unrealized_generation_mw is not null)
+      - expression_is_true:
+          name: complex_halfhour__minutes_by_reason_add_up
+          arguments:
+            expression: >
+              curtailed_minutes = coalesce(curtailed_minutes_energy, 0)
+                + coalesce(curtailed_minutes_reliability, 0)
+                + coalesce(curtailed_minutes_external_unavailability, 0)
+          config:
+            where: "is_curtailed"
+      - expression_is_true:
+          name: complex_halfhour__unrealized_is_reference_minus_actual
+          description: "Unrealized generation = reference generation minus actual generation, floored at zero."
+          arguments:
+            expression: "abs(unrealized_generation_mw - greatest(reference_generation_mw - actual_generation_mw, 0)) < 0.01"
+          config:
+            where: "is_curtailed"
+    columns:
+      - name: complex_ons_id
+        description: "ONS complex code."
+        data_tests: [not_null]
+      - name: interval_start_at
+        description: "Start of the 30-minute interval (Brasília time, as published by ONS)."
+        data_tests: [not_null]
+      - name: complex_name
+        description: "Complex name."
+      - name: plant_ceg
+        description: "Filled only when the 'complex' is a single plant; null for real groups."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_ons__generation_capacity')
+                field: plant_ceg
+      - name: subsystem_code
+        description: "Grid subsystem."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [N, NE, SE, S]
+      - name: available_capacity_mw
+        description: "Capacity the complex declared available (installed minus units down for maintenance or failure)."
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: actual_generation_mw
+        description: "Measured generation of the complex."
+        data_tests: [not_null]
+      - name: reference_generation_mw
+        description: "Generation the complex could have produced without curtailment (ONS estimate)."
+        data_tests: [not_null]
+      - name: final_reference_generation_mw
+        description: "Reference after ONS review. Mostly empty."
+      - name: generation_limit_mw
+        description: "Limit ONS imposed during curtailment."
+      - name: unrealized_generation_mw
+        description: "Generation lost to curtailment = reference minus actual, floored at zero."
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: is_curtailed
+        description: "True when ONS curtailed the complex in this interval."
+        data_tests: [not_null]
+      - name: curtailment_reason_code
+        description: >
+          ENE = energy surplus (more supply than demand),
+          REL = electrical reliability (grid limits),
+          CNF = external unavailability (equipment outside the plant).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [ENE, REL, CNF]
+      - name: curtailment_origin_code
+        description: "SIS = system-wide cause, LOC = local cause."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [SIS, LOC]
+      - name: curtailment_description
+        description: "Free text from the ONS operator describing the curtailment."
+      - name: curtailed_minutes
+        description: "Minutes of the interval under curtailment."
+        data_tests:
+          - accepted_range:
+              description: "ONS sometimes counts both ends of the interval and reports 31. Warns, does not fail."
+              arguments:
+                min_value: 1
+                max_value: 30
+              config:
+                severity: warn
+      - name: source_month
+        description: "Month of the ONS file the row came from (YYYY-MM)."
+        data_tests: [not_null]
+
+  # ---------------------------------------------------------------------------
+  - name: stg_ons__generation_capacity
+    description: >
+      One row per generating unit, all technologies (wind, solar, hydro, thermal, nuclear).
+      Current snapshot only: ONS does not publish history for this dataset.
+    data_tests:
+      - expression_is_true:
+          name: generation_capacity__decommissioned_after_start
+          description: >
+            8 thermal and solar units (none wind) have a decommissioning date before their
+            operation date in the ONS source. Warns so a new case is visible without blocking the build.
+          arguments:
+            expression: "decommissioning_date is null or decommissioning_date >= commercial_operation_date"
+          config:
+            severity: warn
+    columns:
+      - name: generating_unit_code
+        description: "ONS equipment code of the generating unit."
+        data_tests: [unique, not_null]
+      - name: plant_ceg
+        description: "CEG: official ANEEL plant code. One plant has one or more units."
+        data_tests: [not_null]
+      - name: plant_type
+        description: "wind, solar, hydro, thermal or nuclear."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [wind, solar, hydro, thermal, nuclear]
+      - name: effective_capacity_mw
+        description: "Effective (installed) capacity of the unit in MW."
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: commercial_operation_date
+        description: "Date the unit entered commercial operation."
+      - name: decommissioning_date
+        description: "Date the unit was decommissioned, if any."

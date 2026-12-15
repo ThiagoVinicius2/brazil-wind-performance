@@ -1,0 +1,17 @@
+name: brazil_wind_performance
+version: "0.1.0"
+config-version: 2
+profile: brazil_wind_performance
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["data_tests"]
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  brazil_wind_performance:
+    staging:
+      +materialized: view
+
+flags:
+  send_anonymous_usage_stats: false

@@ -11,7 +11,7 @@ Stack: Python ingestion → DuckDB → dbt (dbt-duckdb) → dashboard. *Work in 
 | Week | Deliverable | Status |
 |---|---|---|
 | 1 | Idempotent ingestion, 2025-01 → latest month | ✅ done |
-| 2 | dbt staging + tests | ⏳ |
+| 2 | dbt staging + tests | ✅ done |
 | 3 | Marts and loss waterfall (reconciliation test) | ⏳ |
 | 4 | CI + dbt docs | ⏳ |
 | 5 | Public dashboard + method/limits write-up | ⏳ |
@@ -55,3 +55,27 @@ Every raw row carries `_source_file`, `_source_month` and `_loaded_at`.
 ```bash
 pytest -q                        # offline loader tests (no network)
 ```
+
+## dbt: staging layer
+
+```bash
+dbt build                        # builds the staging views and runs every test
+dbt source freshness             # is the ONS data recent enough?
+```
+
+`models/staging/ons/` has one view per raw table (`stg_ons__*`): English column names,
+trimmed text, typed dates, and ONS codes translated (e.g. `Supervisão` → `scada`).
+Staging keeps the source grain, so there are no joins or business rules here.
+
+Data issues found and how they are handled:
+
+| Issue in the ONS data | Handling |
+|---|---|
+| 145 duplicated plant rows (April 2025, 2 plants) | deduplicated in staging, keeping the row that has an estimate |
+| 11 standalone plants have no complex code | their own plant code is used (ONS lists them that way in the complex dataset); flagged `is_standalone_plant` |
+| 39 complex intervals report 31 curtailed minutes in a 30-minute slot | test **warns** |
+| 9 wind readings above 50 m/s not flagged invalid by ONS | test **warns** |
+| 8 thermal/solar units decommissioned before entering operation | test **warns** (no wind units affected) |
+
+Warnings are kept on purpose: they keep known quirks visible without blocking the build,
+and they show up if the count grows. No test is disabled.

@@ -1,0 +1,27 @@
+version: 2
+
+sources:
+  - name: ons
+    description: >
+      Raw ONS open data, loaded unchanged by `python -m ingest` into the `raw` schema.
+      Every row carries _source_file, _source_month and _loaded_at.
+    schema: raw
+    tables:
+      - name: wind_plant_halfhour
+        description: "ONS dataset restricao_coff_eolica_detail_tm: one wind plant, one 30-minute interval."
+        config:
+          loaded_at_field: din_instante
+          freshness:
+            warn_after: {count: 3, period: day}
+            error_after: {count: 40, period: day}
+
+      - name: wind_complex_halfhour
+        description: "ONS dataset restricao_coff_eolica_tm: one wind complex (group of plants), one 30-minute interval."
+        config:
+          loaded_at_field: din_instante
+          freshness:
+            warn_after: {count: 3, period: day}
+            error_after: {count: 40, period: day}
+
+      - name: generation_capacity
+        description: "ONS dataset capacidade-geracao: one generating unit, any technology. Full snapshot, no history."
