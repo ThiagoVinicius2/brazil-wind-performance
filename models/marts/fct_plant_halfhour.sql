@@ -3,8 +3,10 @@
 --   possible = actual + curtailment loss + performance loss      (holds on every row)
 --
 -- Rules (see README, "Method"):
---   * possible     = ONS wind-based estimate. When ONS has no estimate (plants without a power
---                    curve, ~0.05% of rows) possible = actual, so the row adds no loss.
+--   * possible     = ONS wind-based estimate, only when it is reliable: built from the plant's
+--                    power curve with a valid wind reading (~90% of rows). Otherwise (wind reading
+--                    invalid, no curve, or ONS fell back to past periods / physical guarantee)
+--                    possible = actual, so the row adds no loss instead of an invented one.
 --   * curtailment  = possible - actual, only in curtailed intervals, never below zero.
 --   * performance  = whatever is left: possible - actual - curtailment. Negative when the plant
 --                    produced more than the estimate (the estimate is a model and can be low).
@@ -20,8 +22,11 @@ energy as (
 
     select
         *,
-        estimated_generation_mw is not null                         as has_estimate,
-        coalesce(estimated_generation_mw, actual_generation_mw) * 0.5 as possible_energy_mwh,
+        {{ has_reliable_estimate() }}                               as has_reliable_estimate,
+        case
+            when {{ has_reliable_estimate() }} then estimated_generation_mw
+            else actual_generation_mw
+        end * 0.5                                                   as possible_energy_mwh,
         actual_generation_mw * 0.5                                  as actual_energy_mwh
     from halfhour
 
@@ -58,7 +63,7 @@ final as (
         is_wind_data_suspect,
         estimated_generation_mw,
         estimate_method,
-        has_estimate,
+        has_reliable_estimate,
         actual_generation_mw,
         installed_capacity_mw,
         complex_available_capacity_mw,

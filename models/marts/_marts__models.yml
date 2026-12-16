@@ -73,7 +73,7 @@ models:
     description: >
       One row per wind plant and 30-minute interval, with its energy split into a loss
       waterfall: possible = actual + curtailment loss + performance loss.
-      Possible is the ONS wind-based estimate (or actual when ONS has none); curtailment
+      Possible is the ONS wind-based estimate when reliable (power curve + valid wind), else actual; curtailment
       loss counts only in curtailed intervals and is never negative; performance loss is
       the remainder and is negative when the plant beat the estimate.
     data_tests:
@@ -120,8 +120,11 @@ models:
               arguments:
                 to: ref('dim_date')
                 field: date_day
-      - name: has_estimate
-        description: "False when ONS has no wind-based estimate (no power curve); then possible = actual."
+      - name: has_reliable_estimate
+        description: >
+          True when the ONS estimate comes from the plant's power curve and a valid wind reading.
+          When false, possible = actual (the row adds no loss).
+        data_tests: [not_null]
       - name: is_generation_above_capacity
         description: "Actual generation above 110% of installed capacity: suspect reading or incomplete capacity data."
       - name: possible_energy_mwh
@@ -146,3 +149,79 @@ models:
         data_tests: [not_null]
       - name: curtailment_reason_code
         description: "ENE (energy surplus), REL (grid reliability), CNF (external unavailability); null when not curtailed."
+
+  - name: fct_plant_month_losses
+    description: >
+      One row per wind plant and month: the energy loss waterfall (possible = actual +
+      curtailment by reason + performance) and the wind-farm OEE ratios. Availability comes
+      from the plant's complex and is null when its capacity data is not trusted.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [plant_ceg, year_month]
+      - expression_is_true:
+          name: plant_month__waterfall_adds_up
+          arguments:
+            expression: "abs(possible_energy_mwh - (actual_energy_mwh + curtailment_loss_mwh + performance_loss_mwh)) < 0.01"
+      - expression_is_true:
+          name: plant_month__curtailment_reasons_add_up
+          arguments:
+            expression: "abs(curtailment_loss_mwh - (curtailment_loss_ene_mwh + curtailment_loss_rel_mwh + curtailment_loss_cnf_mwh)) < 0.01"
+    columns:
+      - name: plant_ceg
+        description: "CEG plant code."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_plant')
+                field: plant_ceg
+      - name: year_month
+        description: "Month, YYYY-MM (matches dim_date.year_month)."
+        data_tests: [not_null]
+      - name: possible_energy_mwh
+        description: "Energy the wind allowed, MWh."
+      - name: actual_energy_mwh
+        description: "Energy delivered, MWh."
+      - name: curtailment_loss_mwh
+        description: "Energy lost to grid curtailment, MWh (= ENE + REL + CNF)."
+      - name: curtailment_loss_ene_mwh
+        description: "Curtailment for energy surplus, MWh."
+      - name: curtailment_loss_rel_mwh
+        description: "Curtailment for grid reliability, MWh."
+      - name: curtailment_loss_cnf_mwh
+        description: "Curtailment for external unavailability, MWh."
+      - name: performance_loss_mwh
+        description: "Remaining gap, MWh. Negative when the plant beat the ONS estimate."
+      - name: availability
+        description: "Average availability of the plant's complex in the month (0-1.05); null when not trusted."
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1.05
+      - name: availability_coverage
+        description: "Share of the month's intervals that had a trusted availability value."
+      - name: reliable_estimate_share
+        description: "Share of the month's intervals with a reliable ONS estimate. Losses are only measured in those intervals."
+      - name: performance_ratio
+        description: "actual / possible in intervals without curtailment and with a reliable estimate."
+        data_tests:
+          - accepted_range:
+              description: "Above 1.5 means the ONS estimate is far off for that plant-month. Warns."
+              arguments:
+                min_value: 0
+                max_value: 1.5
+              config:
+                severity: warn
+      - name: grid_acceptance
+        description: "1 - curtailment / possible: share of the possible energy the grid accepted."
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: capacity_factor
+        description: "actual energy / (installed capacity * hours)."
+      - name: wind_oee
+        description: "availability * performance_ratio * grid_acceptance. Null when availability is null."

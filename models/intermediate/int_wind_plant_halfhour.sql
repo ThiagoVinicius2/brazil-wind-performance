@@ -46,6 +46,7 @@ joined as (
         plant.state_code,
 
         plant.wind_speed_ms,
+        plant.is_wind_invalid,
         plant.is_wind_invalid or plant.is_wind_scada_invalid as is_wind_data_suspect,
         plant.estimated_generation_mw,
         plant.estimate_method,
