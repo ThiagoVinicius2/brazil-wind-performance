@@ -73,7 +73,7 @@ models:
     description: >
       One row per wind plant and 30-minute interval, with its energy split into a loss
       waterfall: possible = actual + curtailment loss + performance loss.
-      Possible is the ONS wind-based estimate (or actual when ONS has none); curtailment
+      Possible is the ONS wind-based estimate when reliable (power curve + valid wind), else actual; curtailment
       loss counts only in curtailed intervals and is never negative; performance loss is
       the remainder and is negative when the plant beat the estimate.
     data_tests:
@@ -120,8 +120,11 @@ models:
               arguments:
                 to: ref('dim_date')
                 field: date_day
-      - name: has_estimate
-        description: "False when ONS has no wind-based estimate (no power curve); then possible = actual."
+      - name: has_reliable_estimate
+        description: >
+          True when the ONS estimate comes from the plant's power curve and a valid wind reading.
+          When false, possible = actual (the row adds no loss).
+        data_tests: [not_null]
       - name: is_generation_above_capacity
         description: "Actual generation above 110% of installed capacity: suspect reading or incomplete capacity data."
       - name: possible_energy_mwh

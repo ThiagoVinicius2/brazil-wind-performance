@@ -5,7 +5,8 @@
 with staging as (
     select
         source_month,
-        sum(coalesce(estimated_generation_mw, actual_generation_mw)) * 0.5 as possible_mwh,
+        sum(case when {{ has_reliable_estimate() }} then estimated_generation_mw
+                 else actual_generation_mw end) * 0.5                     as possible_mwh,
         sum(actual_generation_mw) * 0.5                                    as actual_mwh
     from {{ ref('stg_ons__wind_plant_halfhour') }}
     group by 1
