@@ -1,0 +1,21 @@
+version: 2
+
+# Descriptions for the singular tests (the .sql files in this folder), shown on the docs site.
+data_tests:
+  - name: int_wind_plant_halfhour__keeps_every_staging_row
+    description: >
+      Reconciliation: the intermediate join must keep exactly as many rows as plant staging.
+      A join that drops rows loses energy; one that duplicates rows counts it twice. Neither
+      raises an error on its own, so this test is the alarm.
+
+  - name: fct_plant_halfhour__monthly_totals_match_staging
+    description: >
+      Reconciliation: for every month, the possible and actual energy in fct_plant_halfhour
+      must equal the same totals computed straight from staging (within 1 MWh). Proves the
+      fact table carries exactly the energy that came from ONS.
+
+  - name: fct_plant_month_losses__totals_match_halfhour
+    description: >
+      Reconciliation: for every month, the waterfall totals (possible, actual, curtailment,
+      performance) in fct_plant_month_losses must equal the half-hourly fact (within 1 MWh).
+      Proves aggregating to months neither loses nor invents energy.
