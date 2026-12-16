@@ -1,6 +1,54 @@
 version: 2
 
 models:
+  - name: dim_plant
+    description: >
+      One row per wind plant in the ONS half-hourly data. Names, complex and location are
+      taken from the plant's most recent interval; capacity, unit count, operation dates and
+      agents from the ONS capacity table (current snapshot).
+    columns:
+      - name: plant_ceg
+        description: "CEG: official ANEEL plant code. Primary key."
+        data_tests: [unique, not_null]
+      - name: plant_ons_id
+        description: "ONS internal plant code."
+        data_tests: [not_null]
+      - name: plant_name
+        description: "Plant name (most recent)."
+        data_tests: [not_null]
+      - name: complex_ons_id
+        description: "Complex the plant belongs to now. Plants can move between complexes; fct tables keep the complex at each interval."
+        data_tests: [not_null]
+      - name: subsystem_code
+        description: "Grid subsystem: N, NE, SE, S."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [N, NE, SE, S]
+      - name: state_code
+        description: "Brazilian state (UF)."
+        data_tests: [not_null]
+      - name: installed_capacity_mw
+        description: "Installed capacity today, MW (sum of the plant's units)."
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0.1
+      - name: generating_units
+        description: "Number of generating units listed by ONS."
+      - name: first_operation_date
+        description: "Commercial operation date of the plant's first unit."
+      - name: first_data_date
+        description: "First day the plant appears in the loaded data."
+      - name: share_intervals_above_capacity
+        description: "Share of intervals with generation above 110% of listed capacity."
+      - name: has_suspect_capacity
+        description: >
+          True when more than 1% of intervals exceed 110% of listed capacity: the ONS capacity
+          table probably misses some units. Do not use this plant's capacity for availability.
+        data_tests: [not_null]
+
   - name: fct_plant_halfhour
     description: >
       One row per wind plant and 30-minute interval, with its energy split into a loss
@@ -36,7 +84,12 @@ models:
     columns:
       - name: plant_ceg
         description: "CEG plant code."
-        data_tests: [not_null]
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_plant')
+                field: plant_ceg
       - name: interval_start_at
         description: "Start of the 30-minute interval."
         data_tests: [not_null]
