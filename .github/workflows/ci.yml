@@ -1,0 +1,47 @@
+# Continuous integration: on every push to main and every pull request, a fresh GitHub machine
+# installs the project, loads one sample month from ONS and runs all Python and dbt tests.
+# A failing test fails the run, and the pull request shows a red X before anyone merges.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:  # "Run workflow" button in the Actions tab
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SAMPLE_MONTH: "2026-11"   # a full, closed month keeps the run fast (~20 MB) and repeatable
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Python tests (ingestion)
+        run: pytest -q
+
+      - name: Load the sample month from ONS
+        run: python -m ingest --start "$SAMPLE_MONTH" --end "$SAMPLE_MONTH"
+
+      - name: dbt build (models + tests)
+        run: dbt build
+
+      - name: dbt docs
+        run: dbt docs generate

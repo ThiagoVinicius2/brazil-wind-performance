@@ -1,11 +1,11 @@
 # dbt reads this file because it sits in the folder where you run dbt.
-# The database is the DuckDB file written by `python -m ingest`.
+# The database is the DuckDB file written by `python -m ingest` (override with DUCKDB_PATH).
 brazil_wind_performance:
   target: dev
   outputs:
     dev:
       type: duckdb
-      path: data/warehouse.duckdb
+      path: "{{ env_var('DUCKDB_PATH', 'data/warehouse.duckdb') }}"
       threads: 2
       settings:
         # Cap DuckDB's memory so it spills to disk instead of being killed on small
