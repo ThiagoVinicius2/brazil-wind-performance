@@ -15,7 +15,7 @@ Stack: Python ingestion → DuckDB → dbt (dbt-duckdb) → dashboard. *Work in 
 | 1 | Idempotent ingestion, 2025-01 → latest month | ✅ done |
 | 2 | dbt staging + tests | ✅ done |
 | 3 | Marts and loss waterfall (reconciliation test) | ✅ done |
-| 4 | CI + dbt docs | 🚧 in progress |
+| 4 | CI + dbt docs | ✅ done |
 | 5 | Public dashboard + method/limits write-up | ⏳ |
 | 6 | Scheduled monthly refresh | ⏳ |
 
