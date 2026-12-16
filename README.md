@@ -1,5 +1,7 @@
 # Brazil Wind Performance
 
+[![CI](https://github.com/ThiagoVinicius2/brazil-wind-performance/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThiagoVinicius2/brazil-wind-performance/actions/workflows/ci.yml)
+
 Analytics engineering project on **real operational data from Brazil's grid operator (ONS)**:
 how much energy Brazilian wind farms could have produced from the wind, how much they actually
 delivered, and where the gap went (plant performance vs. grid curtailment by reason).
@@ -13,7 +15,7 @@ Stack: Python ingestion → DuckDB → dbt (dbt-duckdb) → dashboard. *Work in 
 | 1 | Idempotent ingestion, 2025-01 → latest month | ✅ done |
 | 2 | dbt staging + tests | ✅ done |
 | 3 | Marts and loss waterfall (reconciliation test) | ✅ done |
-| 4 | CI + dbt docs | ⏳ |
+| 4 | CI + dbt docs | 🚧 in progress |
 | 5 | Public dashboard + method/limits write-up | ⏳ |
 | 6 | Scheduled monthly refresh | ⏳ |
 
@@ -55,6 +57,14 @@ Every raw row carries `_source_file`, `_source_month` and `_loaded_at`.
 ```bash
 pytest -q                        # offline loader tests (no network)
 ```
+
+## Continuous integration
+
+Every push to `main` and every pull request runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
+on a fresh GitHub machine: install → `pytest` → load one closed sample month (2026-11) from ONS →
+`dbt build` → `dbt docs generate`. A failing test fails the run, and the badge above turns red.
+
+To run against another database file: `DUCKDB_PATH=path/to/file.duckdb dbt build`.
 
 ## dbt: staging layer
 
