@@ -66,6 +66,11 @@ on a fresh GitHub machine: install → `pytest` → load one closed sample month
 
 To run against another database file: `DUCKDB_PATH=path/to/file.duckdb dbt build`.
 
+**Documentation site:** [thiagovinicius2.github.io/brazil-wind-performance](https://thiagovinicius2.github.io/brazil-wind-performance/):
+every model, column and test, plus the lineage graph (click the blue icon at the bottom right).
+Published by [`.github/workflows/docs.yml`](.github/workflows/docs.yml) on every push to `main`,
+built from the 2026-11 sample month. Locally: `dbt docs generate && dbt docs serve`.
+
 ## dbt: staging layer
 
 ```bash

@@ -1,0 +1,62 @@
+# Publishes the dbt documentation site (models, columns, tests and the lineage graph) to
+# GitHub Pages: https://thiagovinicius2.github.io/brazil-wind-performance/
+# Pull requests only build the site, to check it still generates; pushes to main also deploy it.
+# Requires Settings > Pages > Source = "GitHub Actions".
+
+name: dbt docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SAMPLE_MONTH: "2026-11"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Load the sample month and build the models
+        run: |
+          python -m ingest --start "$SAMPLE_MONTH" --end "$SAMPLE_MONTH"
+          dbt run   # models only: the tests already run in ci.yml
+
+      - name: Generate the docs as a single page
+        run: |
+          dbt docs generate --static
+          mkdir -p site
+          cp target/static_index.html site/index.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
