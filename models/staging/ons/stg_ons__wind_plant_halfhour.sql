@@ -1,4 +1,8 @@
+{{ config(materialized='table') }}
+
 -- One wind plant, one 30-minute interval.
+-- Stored as a table (other staging models are views): it has ~36M rows and a deduplication
+-- step, and as a view every test re-ran that step, which needed more than 8 GB of memory.
 -- Power columns (_mw) are the average power over the interval: energy in MWh = value * 0.5.
 
 with source as (

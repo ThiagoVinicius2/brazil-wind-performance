@@ -6,4 +6,9 @@ brazil_wind_performance:
     dev:
       type: duckdb
       path: data/warehouse.duckdb
-      threads: 4
+      threads: 2
+      settings:
+        # Cap DuckDB's memory so it spills to disk instead of being killed on small
+        # machines (a default GitHub Codespace has 8 GB). Override with DUCKDB_MEMORY_LIMIT.
+        memory_limit: "{{ env_var('DUCKDB_MEMORY_LIMIT', '3GB') }}"
+        preserve_insertion_order: false
