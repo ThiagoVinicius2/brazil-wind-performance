@@ -12,7 +12,7 @@ Stack: Python ingestion → DuckDB → dbt (dbt-duckdb) → dashboard. *Work in 
 |---|---|---|
 | 1 | Idempotent ingestion, 2025-01 → latest month | ✅ done |
 | 2 | dbt staging + tests | ✅ done |
-| 3 | Marts and loss waterfall (reconciliation test) | 🚧 in progress |
+| 3 | Marts and loss waterfall (reconciliation test) | ✅ done |
 | 4 | CI + dbt docs | ⏳ |
 | 5 | Public dashboard + method/limits write-up | ⏳ |
 | 6 | Scheduled monthly refresh | ⏳ |
@@ -86,7 +86,7 @@ Data issues found and how they are handled:
 Warnings are kept on purpose: they keep known quirks visible without blocking the build,
 and they show up if the count grows. No test is disabled.
 
-## dbt: intermediate and marts (in progress)
+## dbt: intermediate and marts
 
 ```
 staging (clean, 1:1 with ONS)  →  intermediate (joins)  →  marts (answers)
@@ -96,28 +96,44 @@ staging (clean, 1:1 with ONS)  →  intermediate (joins)  →  marts (answers)
 |---|---|---|
 | `int_wind_plant_capacity_daily` | plant × day | installed MW from the units in commercial operation that day |
 | `int_wind_plant_halfhour` | plant × 30 min | plant readings + its complex at that instant (curtailment reason, availability) + capacity |
+| `int_wind_complex_availability_halfhour` | complex × 30 min | available MW / installed MW of the complex |
 | `fct_plant_halfhour` | plant × 30 min | the energy loss waterfall (below) |
 | `dim_plant` | plant | name, complex, state, capacity, `has_suspect_capacity` |
 | `dim_date` | day | calendar: year, month, weekday, month-end |
-| `fct_plant_month_losses` | plant × month | waterfall and OEE ratios per month (next) |
+| `fct_plant_month_losses` | plant × month | waterfall by curtailment reason and the OEE ratios |
 
 ### Method: the loss waterfall
 
 Every plant half-hour satisfies `possible = actual + curtailment loss + performance loss` (MWh):
 
-- **possible**: ONS wind-based estimate (a power-curve model, not a measurement). When ONS has
-  no estimate (~0.05% of rows, plants without a power curve), possible = actual, so no loss.
+- **possible**: ONS wind-based estimate (a power-curve model, not a measurement), used only when
+  it is reliable: built from the plant's power curve with a valid wind reading (~90% of
+  half-hours, actual/estimate 0.94). With an invalid wind reading the estimate is near zero
+  (actual up to 40x the estimate), and ONS's fallbacks (past periods, physical guarantee) are
+  off by ~2x. In those half-hours possible = actual, so they add no loss instead of an invented one.
 - **curtailment loss**: possible − actual, only in intervals ONS curtailed, never below zero.
   Split by reason: ENE (energy surplus), REL (grid reliability), CNF (external unavailability).
 - **performance loss**: the remainder. Negative when the plant beat the estimate, which happens
   because the estimate can be low; reported as is, not hidden.
 
-November 2026: possible 10.98 TWh = actual 8.51 + curtailment 2.05 (ENE 80%, REL 18%, CNF 2%)
-+ performance 0.42.
+November 2026: possible 11.08 TWh = actual 8.51 + curtailment 2.03 + performance 0.54.
+
+### Wind-farm OEE (monthly, per plant)
+
+| Ratio | Formula | Nov 2026 (all plants) |
+|---|---|---|
+| Availability | complex available MW / complex installed MW | ~87% |
+| Performance | actual / possible, in half-hours not curtailed and with a reliable estimate | 90.7% |
+| Grid acceptance (replaces Quality) | 1 − curtailment loss / possible | 81.7% |
+| Wind OEE | availability × performance × grid acceptance | |
+
+Low wind is not a loss: it lowers *possible*, not the ratios. Availability is reported next to
+the energy waterfall, not inside it, because ONS gives it per complex and in MW.
 
 Tests that protect the totals: the intermediate join keeps exactly the staging row count; the
 waterfall adds up on every row; monthly possible and actual energy in the fact table equal
-staging; every plant and date in the fact table exists in `dim_plant` and `dim_date`.
+staging; monthly totals equal the half-hourly totals; curtailment by reason adds up; every
+plant and date in the fact table exists in `dim_plant` and `dim_date`.
 
 ### Known limits
 
@@ -126,4 +142,11 @@ staging; every plant and date in the fact table exists in `dim_plant` and `dim_d
   flagged `has_suspect_capacity`. The waterfall does not use capacity, so it is unaffected.
 - **Spikes**: 0.18% of half-hours show generation above 110% of capacity (flagged
   `is_generation_above_capacity`, warn test).
-- **Availability** exists only per complex in ONS data, not per plant.
+- **Availability** exists only per complex in ONS data, not per plant: each plant gets its
+  complex's value. It is left empty when a plant in the complex has suspect capacity, or when
+  the complex declares more available MW than its plants' installed total (0.55% of half-hours).
+- **Estimate reliability**: losses are measured only where the ONS estimate is reliable (96% of
+  half-hours in Nov 2026; `reliable_estimate_share` per plant-month). Elsewhere losses read zero,
+  so total losses are a lower bound.
+- **Performance above 1.5** in 136 of 25,159 plant-months (warn test): the power curve ONS uses
+  for those plants seems too low.
