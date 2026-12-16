@@ -49,6 +49,26 @@ models:
           table probably misses some units. Do not use this plant's capacity for availability.
         data_tests: [not_null]
 
+  - name: dim_date
+    description: "One row per calendar day covered by the loaded data (a date spine, no gaps)."
+    columns:
+      - name: date_day
+        description: "The day. Primary key."
+        data_tests: [unique, not_null]
+      - name: year_month
+        description: "YYYY-MM, matches source_month in the fact tables."
+        data_tests: [not_null]
+      - name: day_of_week
+        description: "ISO weekday: 1 = Monday ... 7 = Sunday."
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 7
+      - name: is_weekend
+        description: "Saturday or Sunday."
+        data_tests: [not_null]
+
   - name: fct_plant_halfhour
     description: >
       One row per wind plant and 30-minute interval, with its energy split into a loss
@@ -93,6 +113,13 @@ models:
       - name: interval_start_at
         description: "Start of the 30-minute interval."
         data_tests: [not_null]
+      - name: interval_date
+        description: "Day of the interval."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
       - name: has_estimate
         description: "False when ONS has no wind-based estimate (no power curve); then possible = actual."
       - name: is_generation_above_capacity
