@@ -1,0 +1,57 @@
+version: 2
+
+models:
+  - name: int_wind_plant_capacity_daily
+    description: >
+      Installed capacity of each wind plant on each day, summed from the generating units
+      that were in commercial operation that day. Stored as a table (small, ~0.8M rows).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [plant_ceg, capacity_date]
+    columns:
+      - name: plant_ceg
+        description: "CEG plant code."
+        data_tests: [not_null]
+      - name: capacity_date
+        description: "Day."
+        data_tests: [not_null]
+      - name: installed_capacity_mw
+        description: "Sum of effective capacity of the units operating that day, MW."
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1000
+      - name: operating_units
+        description: "Number of generating units operating that day."
+
+  - name: int_wind_plant_halfhour
+    description: >
+      One row per wind plant and 30-minute interval: the plant readings joined with its
+      complex (curtailment reason, available capacity) and its installed capacity that day.
+      Joins only, no business rules. A view: the marts read it once and store the result.
+    data_tests:
+      - expression_is_true:
+          name: plant_halfhour_int__curtailed_intervals_have_a_reason
+          description: "Every curtailed plant interval gets a reason from its complex."
+          arguments:
+            expression: "curtailment_reason_code is not null"
+          config:
+            where: "is_curtailed"
+    columns:
+      - name: plant_ceg
+        description: "CEG plant code."
+      - name: interval_start_at
+        description: "Start of the 30-minute interval."
+      - name: installed_capacity_mw
+        description: "Plant installed capacity on that day, from int_wind_plant_capacity_daily."
+        data_tests: [not_null]
+      - name: complex_available_capacity_mw
+        description: "Available capacity of the plant's whole complex at that instant (ONS gives availability only per complex)."
+        data_tests: [not_null]
+      - name: is_wind_data_suspect
+        description: "True when ONS flagged either wind reading as invalid."
+      - name: curtailment_reason_code
+        description: "ENE, REL or CNF, from the complex; null when not curtailed."
