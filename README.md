@@ -66,6 +66,12 @@ dbt source freshness             # is the ONS data recent enough?
 `models/staging/ons/` has one view per raw table (`stg_ons__*`): English column names,
 trimmed text, typed dates, and ONS codes translated (e.g. `Supervisão` → `scada`).
 Staging keeps the source grain, so there are no joins or business rules here.
+Staging models are views, except `stg_ons__wind_plant_halfhour` (~36M rows), which is a table
+so its deduplication runs once instead of in every test.
+
+Memory: `profiles.yml` caps DuckDB at 3 GB (it spills to disk beyond that), so the full build
+runs on a default 8 GB GitHub Codespace. Peak use is about 3.3 GB. Change it with
+`DUCKDB_MEMORY_LIMIT=6GB dbt build`.
 
 Data issues found and how they are handled:
 
