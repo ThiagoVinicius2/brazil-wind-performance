@@ -14,6 +14,8 @@ models:
       +materialized: view
     intermediate:
       +materialized: view
+    marts:
+      +materialized: table
 
 flags:
   send_anonymous_usage_stats: false

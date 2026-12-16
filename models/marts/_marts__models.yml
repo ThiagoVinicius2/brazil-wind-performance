@@ -1,0 +1,68 @@
+version: 2
+
+models:
+  - name: fct_plant_halfhour
+    description: >
+      One row per wind plant and 30-minute interval, with its energy split into a loss
+      waterfall: possible = actual + curtailment loss + performance loss.
+      Possible is the ONS wind-based estimate (or actual when ONS has none); curtailment
+      loss counts only in curtailed intervals and is never negative; performance loss is
+      the remainder and is negative when the plant beat the estimate.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [plant_ceg, interval_start_at]
+      - expression_is_true:
+          name: fct_plant_halfhour__waterfall_adds_up
+          description: "possible = actual + curtailment + performance on every row."
+          arguments:
+            expression: "abs(possible_energy_mwh - (actual_energy_mwh + curtailment_loss_mwh + performance_loss_mwh)) < 0.000001"
+      - expression_is_true:
+          name: fct_plant_halfhour__no_curtailment_loss_outside_curtailment
+          arguments:
+            expression: "curtailment_loss_mwh = 0"
+          config:
+            where: "not is_curtailed"
+      - expression_is_true:
+          name: fct_plant_halfhour__generation_within_capacity
+          description: >
+            Actual generation above 110% of installed capacity: either a bad reading (spike) or a
+            plant whose units are missing from the ONS capacity table. Warns; flagged in
+            is_generation_above_capacity.
+          arguments:
+            expression: "not is_generation_above_capacity"
+          config:
+            severity: warn
+    columns:
+      - name: plant_ceg
+        description: "CEG plant code."
+        data_tests: [not_null]
+      - name: interval_start_at
+        description: "Start of the 30-minute interval."
+        data_tests: [not_null]
+      - name: has_estimate
+        description: "False when ONS has no wind-based estimate (no power curve); then possible = actual."
+      - name: is_generation_above_capacity
+        description: "Actual generation above 110% of installed capacity: suspect reading or incomplete capacity data."
+      - name: possible_energy_mwh
+        description: "Energy the wind allowed, per the ONS estimate, MWh."
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: actual_energy_mwh
+        description: "Energy actually delivered, MWh."
+        data_tests: [not_null]
+      - name: curtailment_loss_mwh
+        description: "Energy lost because ONS ordered the plant to produce less, MWh. Never negative."
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: performance_loss_mwh
+        description: "Remaining gap: possible - actual - curtailment, MWh. Negative when the plant beat the estimate."
+        data_tests: [not_null]
+      - name: curtailment_reason_code
+        description: "ENE (energy surplus), REL (grid reliability), CNF (external unavailability); null when not curtailed."
